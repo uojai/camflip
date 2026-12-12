@@ -1,0 +1,63 @@
+const THRESHOLD = 0.480;
+let model = null;
+
+const statusEl = document.getElementById('status');
+const cameraInput = document.getElementById('cameraInput');
+const checkBtn = document.getElementById('checkBtn');
+const preview = document.getElementById('preview');
+const resultEl = document.getElementById('result');
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./sw.js');
+}
+
+async function init() {
+  try {
+    model = await tf.loadGraphModel('./tfjs/model.json');
+    statusEl.textContent = 'Model ready. Take a selfie.';
+    if (preview.src) checkBtn.disabled = false;
+  } catch (err) {
+    statusEl.textContent = `Model load failed: ${err.message}`;
+  }
+}
+
+cameraInput.addEventListener('change', () => {
+  const file = cameraInput.files?.[0];
+  if (!file) return;
+  if (preview.dataset.url) URL.revokeObjectURL(preview.dataset.url);
+
+  const url = URL.createObjectURL(file);
+  preview.dataset.url = url;
+  preview.src = url;
+  preview.style.display = 'block';
+  resultEl.textContent = '';
+  resultEl.className = '';
+  checkBtn.disabled = !model;
+});
+
+checkBtn.addEventListener('click', async () => {
+  if (!model || !preview.complete) return;
+  checkBtn.disabled = true;
+  statusEl.textContent = 'Analyzing…';
+
+  const probTensor = tf.tidy(() => {
+    const img = tf.browser.fromPixels(preview)
+      .resizeBilinear([224, 224])
+      .toFloat()
+      .expandDims(0); // Raw 0-255; add .div(255) only if x_test was scaled 0-1
+    const flipped = tf.image.flipLeftRight(img);
+    return model.predict(img).add(model.predict(flipped)).div(2.0);
+  });
+
+  const [prob] = await probTensor.data();
+  probTensor.dispose();
+
+  const isSmiling = prob >= THRESHOLD;
+  resultEl.textContent = isSmiling ? 'Smiling' : 'Not Smiling';
+  resultEl.className = isSmiling ? 'smiling' : 'not-smiling';
+  statusEl.textContent = `Score: ${prob.toFixed(3)} (threshold ${THRESHOLD.toFixed(3)})`;
+  checkBtn.disabled = false;
+});
+
+init();
+

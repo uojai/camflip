@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#0f172a" />
+  <link rel="manifest" href="./manifest.json" />
+  <title>CamFlip Smile Check</title>
+  <script src="https://jsdelivr.net"></script>
+  <style>
+    body {
+      margin: 0;
+      padding: 24px 16px;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #0f172a;
+      color: #f8fafc;
+      text-align: center;
+    }
+    main { max-width: 420px; margin: 0 auto; }
+    .btn {
+      display: inline-block;
+      margin: 8px 4px;
+      padding: 14px 22px;
+      font-size: 1.05rem;
+      font-weight: 600;
+      border: 0;
+      border-radius: 12px;
+      background: #2563eb;
+      color: #fff;
+      cursor: pointer;
+    }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    #cameraInput { display: none; }
+    #preview {
+      display: none;
+      width: 100%;
+      max-height: 360px;
+      object-fit: cover;
+      border-radius: 16px;
+      margin: 16px 0;
+    }
+    #result {
+      font-size: 2.6rem;
+      font-weight: 800;
+      margin: 18px 0 6px;
+      min-height: 3.2rem;
+    }
+    .smiling { color: #4ade80; }
+    .not-smiling { color: #f87171; }
+    #status { color: #94a3b8; font-size: 0.95rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>CamFlip</h1>
+    <p id="status">Loading model…</p>
+
+    <label class="btn" for="cameraInput">Take Selfie</label>
+    <input id="cameraInput" type="file" accept="image/*" capture="user" />
+    <button id="checkBtn" class="btn" disabled>Check Smile</button>
+
+    <img id="preview" alt="Selfie preview" />
+    <div id="result"></div>
+  </main>
+  <script src="./app.js"></script>
+</body>
+</html>
+
