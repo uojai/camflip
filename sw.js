@@ -1,4 +1,4 @@
-const CACHE = 'camflip-v7';
+const CACHE = 'camflip-v9';
 const TFJS_URL = [
     'https:/',
     'cdn.jsdelivr.net',
@@ -15,6 +15,12 @@ const SHELL = [
     './app.js',
     './manifest.json',
     './icon-512.png',
+    './tfjs/model.json',
+    './tfjs/group1-shard1of5',
+    './tfjs/group1-shard2of5',
+    './tfjs/group1-shard3of5',
+    './tfjs/group1-shard4of5',
+    './tfjs/group1-shard5of5',
     TFJS_URL,
 ];
 
@@ -46,6 +52,10 @@ self.addEventListener('fetch', (event) => {
                 }
                 return res;
             })
-            .catch(() => caches.match(event.request))
+            .catch(async () => {
+                const cached = await caches.match(event.request);
+                if (cached) return cached;
+                return new Response('', { status: 504, statusText: 'Offline' });
+            })
     );
 });
