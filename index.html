@@ -1,73 +1,801 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8" />
-<script>
-    if (location.pathname === '/camflip') {
-        location.replace('/camflip/' + location.search + location.hash);
-    }
-</script>
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="theme-color" content="#0f172a" />
-  <link rel="manifest" href="./manifest.json" />
-  <title>CamFlip Smile Check</title>
-  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
-  <style>
-    body {
-      margin: 0;
-      padding: 24px 16px;
-      font-family: system-ui, -apple-system, sans-serif;
-      background: #0f172a;
-      color: #f8fafc;
-      text-align: center;
-    }
-    main { max-width: 420px; margin: 0 auto; }
-    .btn {
-      display: inline-block;
-      margin: 8px 4px;
-      padding: 14px 22px;
-      font-size: 1.05rem;
-      font-weight: 600;
-      border: 0;
-      border-radius: 12px;
-      background: #2563eb;
-      color: #fff;
-      cursor: pointer;
-    }
-    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
-    #cameraInput { display: none; }
-    #preview {
-      display: none;
-      width: 100%;
-      max-height: 360px;
-      object-fit: cover;
-      border-radius: 16px;
-      margin: 16px 0;
-    }
-    #result {
-      font-size: 2.6rem;
-      font-weight: 800;
-      margin: 18px 0 6px;
-      min-height: 3.2rem;
-    }
-    .smiling { color: #4ade80; }
-    .not-smiling { color: #f87171; }
-    #status { color: #94a3b8; font-size: 0.95rem; }
-  </style>
+    <meta charset="utf-8" />
+    <script>
+        if (location.pathname === '/camflip') {
+            location.replace('/camflip/' + location.search + location.hash);
+        }
+    </script>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#070b14" />
+    <link rel="manifest" href="./manifest.json" />
+    <title>CamFlip Smile Check</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+    <style>
+        :root {
+            --bg-stage: #070b14;
+            --surface-glass: rgba(15, 23, 42, 0.44);
+            --surface-glass-strong: rgba(15, 23, 42, 0.72);
+            --border-glass: rgba(255, 255, 255, 0.2);
+            --border-glass-bright: rgba(255, 255, 255, 0.36);
+            --text-primary: #f8fafc;
+            --text-muted: #94a3b8;
+            --smile-primary: #34d399;
+            --smile-glow: rgba(52, 211, 153, 0.45);
+            --nosmile-primary: #fb7185;
+            --nosmile-glow: rgba(251, 113, 133, 0.38);
+            --safe-top: env(safe-area-inset-top, 0px);
+            --safe-bottom: env(safe-area-inset-bottom, 0px);
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        html, body {
+            margin: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: var(--bg-stage);
+            color: var(--text-primary);
+            font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        .stage {
+            position: relative;
+            width: 100%;
+            height: 100dvh;
+            overflow: hidden;
+            background:
+                    radial-gradient(circle at 50% 22%, rgba(59, 130, 246, 0.16), transparent 55%),
+                    radial-gradient(circle at 80% 80%, rgba(52, 211, 153, 0.09), transparent 45%),
+                    var(--bg-stage);
+        }
+
+        /* Subtle smile aura when a smile is detected */
+        .smile-aura {
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+            opacity: 0;
+            z-index: 2;
+            background:
+                    radial-gradient(
+                            circle at 50% 78%,
+                            rgba(52, 211, 153, 0.24),
+                            rgba(52, 211, 153, 0.06) 42%,
+                            transparent 72%
+                    );
+            transition: opacity 420ms ease;
+        }
+
+        .stage.smiling .smile-aura {
+            opacity: 1;
+        }
+
+        /* Full-screen captured selfie */
+        #preview {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            object-position: center 20%;
+            opacity: 0;
+            transform: scale(1.03);
+            transition: opacity 280ms ease, transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
+            z-index: 1;
+        }
+
+        .stage.has-photo #preview {
+            opacity: 1;
+            transform: scale(1);
+        }
+
+        /* Bottom gradient scrim for crisp centered verdict text */
+        .scrim {
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 280ms ease;
+            background:
+                    linear-gradient(
+                            to bottom,
+                            rgba(7, 11, 20, 0.45) 0%,
+                            rgba(7, 11, 20, 0.04) 28%,
+                            rgba(7, 11, 20, 0.14) 58%,
+                            rgba(7, 11, 20, 0.90) 100%
+                    );
+            z-index: 2;
+        }
+
+        .stage.has-photo .scrim {
+            opacity: 1;
+        }
+
+        /* Top bar */
+        .topbar {
+            position: relative;
+            z-index: 4;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            padding: calc(16px + var(--safe-top)) 20px 12px;
+        }
+
+        .brand {
+            display: inline-flex;
+            align-items: center;
+            gap: 9px;
+        }
+
+        /* Translucent circular icon button */
+        .brand-icon-btn {
+            position: relative;
+            width: 44px;
+            height: 44px;
+            padding: 0;
+            border-radius: 50%;
+            overflow: hidden;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            background: var(--surface-glass);
+            border: 1.5px solid var(--border-glass-bright);
+            box-shadow:
+                    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+                    0 8px 22px rgba(0, 0, 0, 0.38);
+            backdrop-filter: blur(18px) saturate(150%);
+            -webkit-backdrop-filter: blur(18px) saturate(150%);
+            transition: transform 160ms ease, border-color 220ms ease, box-shadow 220ms ease;
+        }
+
+        .brand-icon-btn img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+            opacity: 0.92;
+        }
+
+        .stage.smiling .brand-icon-btn {
+            border-color: rgba(52, 211, 153, 0.65);
+            box-shadow:
+                    inset 0 1px 0 rgba(255, 255, 255, 0.38),
+                    0 0 20px var(--smile-glow);
+        }
+
+        .brand-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 999px;
+            background: #f59e0b;
+            box-shadow: 0 0 10px rgba(245, 158, 11, 0.65);
+            transition: background 200ms ease, box-shadow 200ms ease;
+        }
+
+        .stage.model-ready .brand-dot {
+            background: var(--smile-primary);
+            box-shadow: 0 0 10px var(--smile-glow);
+        }
+
+        /* Whisper-quiet status indicator */
+        .status-whisper {
+            display: inline-flex;
+            align-items: center;
+            font-size: 0.74rem;
+            font-weight: 500;
+            letter-spacing: 0.04em;
+            color: rgba(248, 250, 252, 0.52);
+            text-shadow: 0 2px 10px rgba(0, 0, 0, 0.65);
+            max-width: 58vw;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            transition: opacity 320ms ease, color 220ms ease;
+        }
+
+        .stage.model-ready .status-whisper {
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        .stage.status-error .status-whisper {
+            opacity: 1;
+            color: var(--nosmile-primary);
+        }
+
+        /* Idle center prompt */
+        .idle-hero {
+            position: relative;
+            z-index: 3;
+            height: calc(100dvh - 175px - var(--safe-top) - var(--safe-bottom));
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            padding: 0 28px;
+            transition: opacity 200ms ease, transform 200ms ease;
+        }
+
+        .stage.has-photo .idle-hero {
+            opacity: 0;
+            pointer-events: none;
+            transform: translateY(-10px);
+        }
+
+        .idle-title {
+            margin: 0 0 8px;
+            font-size: clamp(2rem, 8vw, 2.7rem);
+            line-height: 1.05;
+            font-weight: 850;
+            letter-spacing: -0.03em;
+        }
+
+        .idle-copy {
+            margin: 0;
+            max-width: 26ch;
+            color: var(--text-muted);
+            font-size: 0.98rem;
+            line-height: 1.4;
+        }
+
+        /* Analyzing indicator */
+        .analyzing-banner {
+            position: absolute;
+            left: 50%;
+            bottom: calc(114px + var(--safe-bottom));
+            transform: translateX(-50%) translateY(10px);
+            z-index: 5;
+            opacity: 0;
+            pointer-events: none;
+            display: inline-flex;
+            align-items: center;
+            gap: 10px;
+            padding: 10px 16px;
+            border-radius: 999px;
+            font-weight: 650;
+            font-size: 0.9rem;
+            background: var(--surface-glass-strong);
+            border: 1px solid var(--border-glass-bright);
+            backdrop-filter: blur(18px);
+            -webkit-backdrop-filter: blur(18px);
+            transition: opacity 200ms ease, transform 220ms ease;
+        }
+
+        .stage.is-analyzing .analyzing-banner {
+            opacity: 1;
+            transform: translateX(-50%) translateY(0);
+        }
+
+        .spinner {
+            width: 15px;
+            height: 15px;
+            border: 2.2px solid rgba(255, 255, 255, 0.22);
+            border-top-color: #ffffff;
+            border-radius: 50%;
+            animation: spin 0.75s linear infinite;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        /* Centered bottom overlay: Verdict + Quiet Confidence Cue + Camera Button */
+        .dock {
+            position: absolute;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            z-index: 4;
+            padding: 16px 20px calc(28px + var(--safe-bottom));
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 16px;
+        }
+
+        .verdict-wrap {
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            gap: 6px;
+            text-align: center;
+            transform: translateY(10px) scale(0.96);
+            opacity: 0;
+            transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease;
+        }
+
+        .stage.has-result .verdict-wrap {
+            display: flex;
+            opacity: 1;
+            transform: translateY(0) scale(1);
+        }
+
+        .stage.is-analyzing .verdict-wrap {
+            display: none;
+        }
+
+        #result {
+            font-size: clamp(2.2rem, 8.8vw, 3rem);
+            font-weight: 900;
+            letter-spacing: -0.03em;
+            line-height: 1.05;
+            color: var(--text-primary);
+            text-shadow: 0 4px 24px rgba(0, 0, 0, 0.65);
+        }
+
+        .stage.smiling #result {
+            color: var(--smile-primary);
+            text-shadow: 0 0 30px var(--smile-glow), 0 4px 20px rgba(0, 0, 0, 0.65);
+            animation: smilePop 420ms cubic-bezier(0.22, 1, 0.36, 1);
+        }
+
+        .stage.not-smiling #result {
+            color: var(--nosmile-primary);
+            text-shadow: 0 0 28px var(--nosmile-glow), 0 4px 20px rgba(0, 0, 0, 0.65);
+        }
+
+        @keyframes smilePop {
+            0% { transform: scale(0.92); }
+            55% { transform: scale(1.05); }
+            100% { transform: scale(1); }
+        }
+
+        .confidence-subtle {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 5px;
+            width: min(148px, 42vw);
+        }
+
+        .confidence-label {
+            font-size: 0.76rem;
+            font-weight: 650;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: rgba(248, 250, 252, 0.72);
+            text-shadow: 0 2px 10px rgba(0, 0, 0, 0.7);
+        }
+
+        .confidence-hairline {
+            width: 100%;
+            height: 3px;
+            border-radius: 999px;
+            overflow: hidden;
+            background: rgba(255, 255, 255, 0.16);
+        }
+
+        .confidence-fill {
+            width: 0%;
+            height: 100%;
+            border-radius: 999px;
+            background: rgba(248, 250, 252, 0.85);
+            transition: width 460ms cubic-bezier(0.22, 1, 0.36, 1);
+        }
+
+        .stage.smiling .confidence-fill {
+            background: var(--smile-primary);
+            box-shadow: 0 0 10px var(--smile-glow);
+        }
+
+        .stage.not-smiling .confidence-fill {
+            background: var(--nosmile-primary);
+            box-shadow: 0 0 10px var(--nosmile-glow);
+        }
+
+        #cameraInput {
+            display: none;
+        }
+
+        .camera-btn {
+            position: relative;
+            width: 64px;
+            height: 64px;
+            border-radius: 50%;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            color: #ffffff;
+            background: rgba(255, 255, 255, 0.14);
+            border: 1.5px solid rgba(255, 255, 255, 0.36);
+            box-shadow:
+                    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+                    0 12px 30px rgba(0, 0, 0, 0.42);
+            backdrop-filter: blur(20px) saturate(160%);
+            -webkit-backdrop-filter: blur(20px) saturate(160%);
+            transition:
+                    transform 150ms cubic-bezier(0.22, 1, 0.36, 1),
+                    background 200ms ease,
+                    border-color 200ms ease,
+                    box-shadow 220ms ease,
+                    opacity 180ms ease;
+        }
+
+        .camera-btn::after {
+            content: "";
+            position: absolute;
+            inset: -6px;
+            border-radius: 50%;
+            border: 1.5px solid rgba(52, 211, 153, 0);
+            pointer-events: none;
+            opacity: 0;
+        }
+
+        .stage.smiling .camera-btn {
+            background: rgba(52, 211, 153, 0.22);
+            border-color: rgba(52, 211, 153, 0.65);
+            box-shadow:
+                    inset 0 1px 0 rgba(255, 255, 255, 0.42),
+                    0 0 26px var(--smile-glow),
+                    0 12px 28px rgba(0, 0, 0, 0.38);
+        }
+
+        .stage.smiling .camera-btn::after {
+            animation: ringPulse 950ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+
+        @keyframes ringPulse {
+            0% {
+                opacity: 0.85;
+                transform: scale(0.96);
+                border-color: rgba(52, 211, 153, 0.75);
+            }
+            100% {
+                opacity: 0;
+                transform: scale(1.28);
+                border-color: rgba(52, 211, 153, 0);
+            }
+        }
+
+        .camera-btn:hover {
+            transform: scale(1.05);
+            background: rgba(255, 255, 255, 0.2);
+            border-color: rgba(255, 255, 255, 0.5);
+        }
+
+        .camera-btn:active {
+            transform: scale(0.94);
+        }
+
+        .stage.is-analyzing .camera-btn {
+            opacity: 0.45;
+            pointer-events: none;
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after {
+                transition-duration: 0.01ms !important;
+                animation-duration: 0.01ms !important;
+            }
+        }
+    </style>
 </head>
 <body>
-  <main>
-    <h1>CamFlip</h1>
-    <p id="status">Loading model…</p>
+<div id="stage" class="stage" role="main">
+    <img id="preview" alt="Captured selfie" />
+    <div class="scrim" aria-hidden="true"></div>
+    <div class="smile-aura" aria-hidden="true"></div>
 
-    <label class="btn" for="cameraInput">Take Selfie</label>
-    <input id="cameraInput" type="file" accept="image/*" capture="user" />
-    <button id="checkBtn" class="btn" disabled>Check Smile</button>
+    <header class="topbar">
+        <div class="brand" aria-label="CamFlip">
+            <div class="brand-icon-btn" aria-hidden="true">
+                <img src="./icon-192.png" alt="CamFlip icon" />
+            </div>
+            <span class="brand-dot" aria-hidden="true"></span>
+        </div>
+        <div id="status" class="status-whisper">Loading model…</div>
+    </header>
 
-    <img id="preview" alt="Selfie preview" />
-    <div id="result"></div>
-  </main>
-  <script src="./app.js"></script>
+    <section class="idle-hero" aria-label="Welcome">
+        <h1 class="idle-title">Strike a pose.</h1>
+        <p class="idle-copy">Tap the camera to check a smile.</p>
+    </section>
+
+    <div class="analyzing-banner" role="status" aria-live="polite">
+        <span class="spinner" aria-hidden="true"></span>
+        <span>Reading smile…</span>
+    </div>
+
+    <div class="dock">
+        <div class="verdict-wrap" aria-live="polite">
+            <div id="result"></div>
+            <div class="confidence-subtle">
+                <span id="confidenceLabel" class="confidence-label"></span>
+                <div class="confidence-hairline" aria-hidden="true">
+                    <div id="confidenceFill" class="confidence-fill"></div>
+                </div>
+            </div>
+        </div>
+
+        <label
+                id="snapLabel"
+                class="camera-btn"
+                for="cameraInput"
+                aria-label="Take Selfie"
+                title="Take Selfie"
+        >
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
+                <circle cx="12" cy="13" r="3.5" />
+            </svg>
+        </label>
+        <input id="cameraInput" type="file" accept="image/*" capture="user" />
+        <button id="checkBtn" type="button" hidden disabled>Check Smile</button>
+    </div>
+</div>
+
+<script>
+    (() => {
+        const stage = document.getElementById('stage');
+        const preview = document.getElementById('preview');
+        const resultEl = document.getElementById('result');
+        const statusEl = document.getElementById('status');
+        const cameraInput = document.getElementById('cameraInput');
+        const checkBtn = document.getElementById('checkBtn');
+        const snapLabel = document.getElementById('snapLabel');
+        const confidenceLabel = document.getElementById('confidenceLabel');
+        const confidenceFill = document.getElementById('confidenceFill');
+
+        let objectUrl = null;
+        let analysisTimer = null;
+        let lastResultSnapshot = '';
+        let isSanitizingResult = false;
+        let isSanitizingStatus = false;
+
+        function clearAnalysisTimer() {
+            if (analysisTimer) {
+                clearTimeout(analysisTimer);
+                analysisTimer = null;
+            }
+        }
+
+        function beginAnalysis() {
+            if (!stage.classList.contains('has-photo')) return;
+            clearAnalysisTimer();
+            stage.classList.remove('has-result', 'smiling', 'not-smiling');
+            stage.classList.add('is-analyzing');
+
+            analysisTimer = setTimeout(() => {
+                stage.classList.remove('is-analyzing');
+                if ((resultEl.dataset.cleanLabel || '').trim()) {
+                    stage.classList.add('has-result');
+                }
+            }, 4000);
+        }
+
+        function inferNotSmiling() {
+            if (stage.classList.contains('not-smiling')) return true;
+            if (stage.classList.contains('smiling')) return false;
+            const label = (resultEl.dataset.cleanLabel || resultEl.textContent || '').toLowerCase();
+            return /\b(not[\s_-]*smiling|no[\s_-]*smile|frown|neutral|poker)\b/.test(label);
+        }
+
+        function extractConfidencePct(text, isNotSmiling = false) {
+            const scoreMatch = text.match(/\bscore\s*[:=]?\s*(0(?:\.\d+)?|1(?:\.0+)?)\b/i);
+            if (scoreMatch) {
+                const prob = Math.max(0, Math.min(1, parseFloat(scoreMatch[1])));
+                const classConf = isNotSmiling ? 1 - prob : prob;
+                return Math.round(classConf * 100);
+            }
+
+            const withoutThreshold = text.replace(/\bthreshold\b[\s:=]*\d*(?:\.\d+)?/gi, '');
+            const decMatch = withoutThreshold.match(/\b(0\.\d+|1(?:\.0+)?)\b/);
+            if (decMatch) {
+                const prob = Math.max(0, Math.min(1, parseFloat(decMatch[1])));
+                const classConf = isNotSmiling ? 1 - prob : prob;
+                return Math.round(classConf * 100);
+            }
+
+            const pctMatch = text.match(/(\d{1,3}(?:\.\d+)?)\s*%/);
+            if (pctMatch) {
+                const pct = Math.max(0, Math.min(100, Math.round(parseFloat(pctMatch[1]))));
+                return isNotSmiling ? 100 - pct : pct;
+            }
+
+            return null;
+        }
+
+        function stripScoreAndThreshold(text) {
+            return text
+                .replace(/\(?\bscore\s*[:=]?\s*\d*(?:\.\d+)?\s*(?:\(\s*threshold\s*[:=]?\s*\d*(?:\.\d+)?\s*\))?\)?/gi, '')
+                .replace(/\(\s*threshold\s*[:=]?\s*\d*(?:\.\d+)?\s*\)/gi, '')
+                .replace(/\bthreshold\s*[:=]?\s*\d*(?:\.\d+)?/gi, '')
+                .replace(/\s+/g, ' ')
+                .trim();
+        }
+
+        function applyConfidence(pct) {
+            if (pct !== null) {
+                confidenceLabel.textContent = `${pct}% sure`;
+                confidenceFill.style.width = `${pct}%`;
+            }
+        }
+
+        function setStatusClean(text) {
+            if (statusEl.textContent !== text) {
+                isSanitizingStatus = true;
+                statusEl.textContent = text;
+                isSanitizingStatus = false;
+            }
+        }
+
+        function syncStatus() {
+            if (isSanitizingStatus) return;
+
+            const rawText = (statusEl.textContent || '').trim();
+            const lower = rawText.toLowerCase();
+            const hasScoreOrThreshold = /\bscore\b|\bthreshold\b/i.test(rawText);
+            const isError = lower.includes('error') || lower.includes('fail');
+
+            stage.classList.toggle('status-error', isError);
+
+            if (hasScoreOrThreshold) {
+                const pct = extractConfidencePct(rawText, inferNotSmiling());
+                applyConfidence(pct);
+
+                const remainder = stripScoreAndThreshold(rawText);
+                setStatusClean(remainder || 'Ready');
+
+                stage.classList.add('model-ready');
+                if (stage.classList.contains('is-analyzing')) {
+                    clearAnalysisTimer();
+                    stage.classList.remove('is-analyzing');
+                    if ((resultEl.dataset.cleanLabel || '').trim()) {
+                        stage.classList.add('has-result');
+                    }
+                }
+                return;
+            }
+
+            const ready =
+                !isError &&
+                (lower.includes('ready') ||
+                    lower.includes('loaded') ||
+                    (!lower.includes('loading') && rawText.length > 0));
+            stage.classList.toggle('model-ready', ready);
+
+            if (
+                stage.classList.contains('is-analyzing') &&
+                (lower.includes('ready') || lower.includes('done') || lower.includes('complete'))
+            ) {
+                clearAnalysisTimer();
+                stage.classList.remove('is-analyzing');
+                if ((resultEl.dataset.cleanLabel || '').trim()) {
+                    stage.classList.add('has-result');
+                }
+            }
+        }
+
+        function syncPreview() {
+            const hasSrc = Boolean(preview.getAttribute('src')) || Boolean(preview.src);
+            stage.classList.toggle('has-photo', hasSrc);
+            if (hasSrc) {
+                preview.style.display = 'block';
+                snapLabel.setAttribute('aria-label', 'Take Another Selfie');
+                snapLabel.setAttribute('title', 'Take Another Selfie');
+            }
+        }
+
+        function renderPrediction(raw) {
+            if (isSanitizingResult) return;
+
+            const text = (raw || '').trim();
+            if (!text) return;
+
+            clearAnalysisTimer();
+            const lower = text.toLowerCase();
+            const isNotSmiling =
+                /\b(not[\s_-]*smiling|no[\s_-]*smile|frown|neutral|poker)\b/.test(lower);
+            const isSmiling = !isNotSmiling && /\bsmil(e|ing)\b/.test(lower);
+
+            const stripped = stripScoreAndThreshold(text);
+            const cleanLabel = isSmiling
+                ? 'Smiling'
+                : isNotSmiling
+                    ? 'Not Smiling'
+                    : stripped;
+
+            stage.classList.remove('is-analyzing', 'smiling', 'not-smiling');
+            stage.classList.add('has-result');
+            void stage.offsetWidth;
+
+            if (isSmiling) stage.classList.add('smiling');
+            else if (isNotSmiling) stage.classList.add('not-smiling');
+
+            if (cleanLabel) {
+                resultEl.dataset.cleanLabel = cleanLabel;
+                if (resultEl.textContent !== cleanLabel) {
+                    isSanitizingResult = true;
+                    resultEl.textContent = cleanLabel;
+                    isSanitizingResult = false;
+                }
+            } else {
+                resultEl.dataset.cleanLabel = '';
+                if (resultEl.textContent !== '') {
+                    isSanitizingResult = true;
+                    resultEl.textContent = '';
+                    isSanitizingResult = false;
+                }
+            }
+
+            const pct = extractConfidencePct(text, isNotSmiling);
+            if (pct !== null) {
+                applyConfidence(pct);
+            }
+
+            lastResultSnapshot = text;
+        }
+
+        checkBtn.addEventListener('click', () => {
+            if (!stage.classList.contains('has-photo')) return;
+            beginAnalysis();
+        });
+
+        cameraInput.addEventListener('change', () => {
+            const file = cameraInput.files && cameraInput.files[0];
+            if (!file) return;
+
+            clearAnalysisTimer();
+            if (objectUrl) URL.revokeObjectURL(objectUrl);
+            objectUrl = URL.createObjectURL(file);
+
+            lastResultSnapshot = '';
+            resultEl.dataset.cleanLabel = '';
+            isSanitizingResult = true;
+            resultEl.textContent = '';
+            isSanitizingResult = false;
+            confidenceLabel.textContent = '';
+            confidenceFill.style.width = '0%';
+            stage.classList.remove('has-result', 'smiling', 'not-smiling');
+            stage.classList.add('has-photo', 'is-analyzing');
+            snapLabel.setAttribute('aria-label', 'Take Another Selfie');
+            snapLabel.setAttribute('title', 'Take Another Selfie');
+
+            preview.onload = () => {
+                syncPreview();
+                if (!checkBtn.disabled) {
+                    setTimeout(() => checkBtn.click(), 60);
+                }
+            };
+            preview.src = objectUrl;
+        });
+
+        setInterval(() => {
+            if (!stage.classList.contains('is-analyzing')) return;
+            const currentText = (resultEl.textContent || '').trim();
+            if (currentText && currentText === lastResultSnapshot) {
+                renderPrediction(currentText);
+            }
+        }, 120);
+
+        new MutationObserver(syncPreview).observe(preview, {
+            attributes: true,
+            attributeFilter: ['src', 'style']
+        });
+        new MutationObserver(syncStatus).observe(statusEl, {
+            childList: true,
+            characterData: true,
+            subtree: true
+        });
+        new MutationObserver(() => renderPrediction(resultEl.textContent)).observe(resultEl, {
+            childList: true,
+            characterData: true,
+            subtree: true
+        });
+
+        syncStatus();
+        syncPreview();
+    })();
+</script>
+<script src="./app.js"></script>
 </body>
 </html>
-
