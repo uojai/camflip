@@ -13,7 +13,8 @@ const resultEl = document.getElementById('result');
 
 async function init() {
   try {
-    model = await tf.loadGraphModel('./tfjs/model.json');
+    model = await tf.loadGraphModel('/camflip/tfjs/model.json');
+    // model = await tf.loadGraphModel('./tfjs/model.json');
     statusEl.textContent = 'Model ready. Take a selfie.';
     if (preview.src) checkBtn.disabled = false;
   } catch (err) {

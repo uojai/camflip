@@ -63,6 +63,13 @@ self.addEventListener('fetch', (event) => {
     if (url.pathname.includes('/tfjs/')) return;
     if (url.hostname === 'cdn.jsdelivr.net') return;
 
+    // Skip all model-related requests
+    if (url.pathname.includes('/tfjs/') ||
+        url.pathname.endsWith('model.json') ||
+        url.pathname.endsWith('.bin')) {
+        return; // Let the browser handle it natively
+    }
+    
     event.respondWith(
         fetch(event.request)
             .then((res) => {

@@ -1,8 +1,8 @@
 {
   "name": "CamFlip Smile Check",
   "short_name": "CamFlip",
-  "start_url": "./",
-  "scope": "./",
+  "start_url": "/camflip/index.html",
+  "scope": "/camflip/",
   "display": "standalone",
   "background_color": "#0f172a",
   "theme_color": "#0f172a",
