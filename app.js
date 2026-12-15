@@ -7,9 +7,9 @@ const checkBtn = document.getElementById('checkBtn');
 const preview = document.getElementById('preview');
 const resultEl = document.getElementById('result');
 
-if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('./sw.js');
-}
+// if ('serviceWorker' in navigator) {
+//   navigator.serviceWorker.register('./sw.js');
+// }
 
 async function init() {
   try {
