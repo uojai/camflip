@@ -122,7 +122,7 @@
             position: relative;
             z-index: 4;
             display: flex;
-            align-items: center;
+            align-items: flex-start;
             justify-content: space-between;
             gap: 12px;
             padding: calc(16px + var(--safe-top)) 20px 12px;
@@ -130,8 +130,9 @@
 
         .brand {
             display: inline-flex;
+            flex-direction: column;
             align-items: center;
-            gap: 9px;
+            gap: 5px;
         }
 
         /* Translucent circular icon button */
@@ -170,24 +171,22 @@
                     0 0 20px var(--smile-glow);
         }
 
-        .brand-dot {
-            width: 8px;
-            height: 8px;
-            border-radius: 999px;
-            background: #f59e0b;
-            box-shadow: 0 0 10px rgba(245, 158, 11, 0.65);
-            transition: background 200ms ease, box-shadow 200ms ease;
-        }
-
-        .stage.model-ready .brand-dot {
-            background: var(--smile-primary);
-            box-shadow: 0 0 10px var(--smile-glow);
+        .build-version {
+            width: 100%;
+            text-align: center;
+            font-size: 0.66rem;
+            font-weight: 600;
+            letter-spacing: 0.06em;
+            color: rgba(248, 250, 252, 0.45);
+            text-shadow: 0 1px 6px rgba(0, 0, 0, 0.7);
+            line-height: 1;
         }
 
         /* Whisper-quiet status indicator */
         .status-whisper {
             display: inline-flex;
             align-items: center;
+            margin-top: 10px;
             font-size: 0.74rem;
             font-weight: 500;
             letter-spacing: 0.04em;
@@ -266,7 +265,7 @@
             border: 1px solid var(--border-glass-bright);
             backdrop-filter: blur(18px);
             -webkit-backdrop-filter: blur(18px);
-            transition: opacity 200ms ease, transform 220ms ease;
+            transition: opacity 220ms ease, transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
         }
 
         .stage.is-analyzing .analyzing-banner {
@@ -490,7 +489,7 @@
             <div class="brand-icon-btn" aria-hidden="true">
                 <img src="./icon-192.png" alt="CamFlip icon" />
             </div>
-            <span class="brand-dot" aria-hidden="true"></span>
+            <span class="build-version">v1.4</span>
         </div>
         <div id="status" class="status-whisper">Loading model…</div>
     </header>
