@@ -489,7 +489,7 @@
             <div class="brand-icon-btn" aria-hidden="true">
                 <img src="./icon-192.png" alt="CamFlip icon" />
             </div>
-            <span class="build-version">v1.4</span>
+            <span id="buildVersion" class="build-version">v1.4</span>
         </div>
         <div id="status" class="status-whisper">Loading model…</div>
     </header>
@@ -791,8 +791,29 @@
             subtree: true
         });
 
+        async function syncVersionFromCache() {
+            const verEl = document.getElementById('buildVersion');
+            if (!verEl || !('caches' in window)) return;
+
+            try {
+                const keys = await caches.keys();
+                if (!keys.length) return;
+                const latestKey = keys[keys.length - 1];
+                verEl.textContent = latestKey.replace(/^camflip[-_]?/i, '') || latestKey;
+            } catch (_) {
+                // Keep fallback label if Cache Storage is unavailable
+            }
+        }
+
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.ready.then(syncVersionFromCache);
+            navigator.serviceWorker.addEventListener('controllerchange', syncVersionFromCache);
+        }
+        window.addEventListener('load', syncVersionFromCache);
+
         syncStatus();
         syncPreview();
+        syncVersionFromCache();
     })();
 </script>
 <script src="./app.js"></script>
