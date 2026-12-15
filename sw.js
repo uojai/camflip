@@ -1,4 +1,4 @@
-const CACHE = 'camflip-v11';
+const CACHE = 'camflip-v12';
 const TFJS_URL = [
     'https:/',
     'cdn.jsdelivr.net',
@@ -57,19 +57,45 @@ self.addEventListener('fetch', (event) => {
 
     const url = new URL(event.request.url);
 
+    // Model files: completely bypass SW, let browser handle natively
+    if (url.pathname.includes('/tfjs/')) {
+        return; // Do NOT call event.respondWith()
+    }
+
+    // TF.js CDN: same
+    if (url.hostname === 'cdn.jsdelivr.net') {
+        return;
+    }
+
+    // Other requests: original logic
+    event.respondWith(
+        fetch(event.request)
+            .then((res) => {
+                if (res.ok) {
+                    const copy = res.clone();
+                    caches.open(CACHE).then((c) => c.put(event.request, copy));
+                }
+                return res;
+            })
+            .catch(async () => {
+                const cached = await caches.match(event.request);
+                if (cached) return cached;
+                return new Response('', { status: 504, statusText: 'Offline' });
+            })
+    );
+});
+
+self.addEventListenerOLD('fetch', (event) => {
+    if (event.request.method !== 'GET') return;
+
+    const url = new URL(event.request.url);
+
     // Let the model files and TF.js CDN go straight to the network.
     // They are static and versioned; SW caching them only adds
     // failure modes (and was the cause of the "Failed to fetch").
     if (url.pathname.includes('/tfjs/')) return;
     if (url.hostname === 'cdn.jsdelivr.net') return;
 
-    // Skip all model-related requests
-    if (url.pathname.includes('/tfjs/') ||
-        url.pathname.endsWith('model.json') ||
-        url.pathname.endsWith('.bin')) {
-        return; // Let the browser handle it natively
-    }
-    
     event.respondWith(
         fetch(event.request)
             .then((res) => {
