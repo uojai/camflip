@@ -16,17 +16,29 @@ const SHELL = [
     './manifest.json',
     './icon-512.png',
     './tfjs/model.json',
-    './tfjs/group1-shard1of5',
-    './tfjs/group1-shard2of5',
-    './tfjs/group1-shard3of5',
-    './tfjs/group1-shard4of5',
-    './tfjs/group1-shard5of5',
+    './tfjs/group1-shard1of5.bin',
+    './tfjs/group1-shard2of5.bin',
+    './tfjs/group1-shard3of5.bin',
+    './tfjs/group1-shard4of5.bin',
+    './tfjs/group1-shard5of5.bin',
     TFJS_URL,
 ];
 
 self.addEventListener('install', (event) => {
     event.waitUntil(
-        caches.open(CACHE).then((cache) => cache.addAll(SHELL))
+        caches.open(CACHE).then(async (cache) => {
+            // Precache each entry individually so one failure
+            // doesn't abort the whole install.
+            await Promise.all(
+                SHELL.map(async (url) => {
+                    try {
+                        await cache.add(url);
+                    } catch (err) {
+                        console.warn('[SW] precache failed:', url, err);
+                    }
+                })
+            );
+        })
     );
     self.skipWaiting();
 });
@@ -42,6 +54,14 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
     if (event.request.method !== 'GET') return;
+
+    const url = new URL(event.request.url);
+
+    // Let the model files and TF.js CDN go straight to the network.
+    // They are static and versioned; SW caching them only adds
+    // failure modes (and was the cause of the "Failed to fetch").
+    if (url.pathname.includes('/tfjs/')) return;
+    if (url.hostname === 'cdn.jsdelivr.net') return;
 
     event.respondWith(
         fetch(event.request)
