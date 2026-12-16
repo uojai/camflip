@@ -1,4 +1,5 @@
 const THRESHOLD = 0.480;
+const DEBUG = new URLSearchParams(window.location.search).get('debug') === '1';
 let model = null;
 
 const statusEl = document.getElementById('status');
@@ -15,13 +16,24 @@ if ('serviceWorker' in navigator) {
     });
 }
 
+function formatLoadError(err) {
+    if (!DEBUG) return 'Model load failed.';
+    const name = err?.name ? `${err.name}: ` : '';
+    const msg = err?.message || String(err);
+    const cause = err?.cause ? ` (cause: ${err.cause?.message || err.cause})` : '';
+    return `Model load failed — ${name}${msg}${cause}`;
+}
+
 async function init() {
+    statusEl.textContent = DEBUG ? 'Loading model (debug: on)…' : 'Loading model…';
+
     try {
         model = await tf.loadGraphModel('./tfjs/model.json');
         statusEl.textContent = 'Model ready. Take a selfie.';
         if (preview.src) checkBtn.disabled = false;
     } catch (err) {
-        statusEl.textContent = `Model load failed: ${err.message}`;
+        console.error('Model load error:', err);
+        statusEl.textContent = formatLoadError(err);
     }
 }
 
@@ -62,7 +74,9 @@ checkBtn.addEventListener('click', async () => {
         resultEl.className = isSmiling ? 'smiling' : 'not-smiling';
         statusEl.textContent = `Score: ${prob.toFixed(3)} (threshold ${THRESHOLD.toFixed(3)})`;
     } catch (err) {
-        statusEl.textContent = `Analysis failed: ${err.message}`;
+        statusEl.textContent = DEBUG
+            ? `Analysis failed — ${err?.name || 'Error'}: ${err?.message || err}`
+            : `Analysis failed: ${err.message}`;
     } finally {
         checkBtn.disabled = false;
     }
