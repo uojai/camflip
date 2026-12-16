@@ -1,4 +1,5 @@
-const CACHE = 'camflip-v16';
+const CACHE = 'camflip-v17';
+const MODEL_CACHE = 'camflip-model-v1';
 const TFJS_URL = [
     'https:/',
     'cdn.jsdelivr.net',
@@ -16,13 +17,16 @@ const SHELL = [
     './manifest.json',
     './icon-192.png',
     './icon-512.png',
+    TFJS_URL,
+];
+
+const MODEL_FILES = [
     './tfjs/model.json',
     './tfjs/group1-shard1of5.bin',
     './tfjs/group1-shard2of5.bin',
     './tfjs/group1-shard3of5.bin',
     './tfjs/group1-shard4of5.bin',
     './tfjs/group1-shard5of5.bin',
-    TFJS_URL,
 ];
 
 self.addEventListener('install', (event) => {
@@ -45,7 +49,11 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
     event.waitUntil(
         caches.keys().then((keys) =>
-            Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))
+            Promise.all(
+                keys
+                    .filter((k) => k !== CACHE && k !== MODEL_CACHE)
+                    .map((k) => caches.delete(k))
+            )
         )
     );
     self.clients.claim();
@@ -56,8 +64,15 @@ self.addEventListener('fetch', (event) => {
 
     const url = new URL(event.request.url);
 
-    // Model files: bypass SW, let browser handle natively
+    // Model files: serve from MODEL_CACHE if already downloaded sequentially; otherwise let browser fetch
     if (url.pathname.includes('/tfjs/')) {
+        event.respondWith(
+            caches.open(MODEL_CACHE).then(async (cache) => {
+                const cached = await cache.match(event.request);
+                if (cached) return cached;
+                return fetch(event.request);
+            })
+        );
         return;
     }
 

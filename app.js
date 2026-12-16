@@ -1,6 +1,16 @@
 const THRESHOLD = 0.480;
-const DEBUG = new URLSearchParams(window.location.search).get('debug') === '1';
+const MODEL_CACHE_NAME = 'camflip-model-v1';
+const MODEL_URLS = [
+    './tfjs/model.json',
+    './tfjs/group1-shard1of5.bin',
+    './tfjs/group1-shard2of5.bin',
+    './tfjs/group1-shard3of5.bin',
+    './tfjs/group1-shard4of5.bin',
+    './tfjs/group1-shard5of5.bin',
+];
+
 let model = null;
+let isLoadingModel = false;
 
 const statusEl = document.getElementById('status');
 const cameraInput = document.getElementById('cameraInput');
@@ -16,26 +26,79 @@ if ('serviceWorker' in navigator) {
     });
 }
 
-function formatLoadError(err) {
-    if (!DEBUG) return 'Model load failed.';
-    const name = err?.name ? `${err.name}: ` : '';
-    const msg = err?.message || String(err);
-    const cause = err?.cause ? ` (cause: ${err.cause?.message || err.cause})` : '';
-    return `Model load failed — ${name}${msg}${cause}`;
+async function fetchAndCacheSequential(url, cache, maxRetries = 4) {
+    const existing = await cache.match(url);
+    if (existing && existing.ok) {
+        return;
+    }
+
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+        try {
+            const res = await fetch(url, { cache: 'no-store' });
+            if (!res.ok) {
+                throw new Error(`HTTP ${res.status}`);
+            }
+            // Read full body into a Blob so mid-stream connection aborts fail before caching
+            const blob = await res.blob();
+            if (blob.size === 0) {
+                throw new Error('Empty response body');
+            }
+            const cleanResponse = new Response(blob, {
+                status: res.status,
+                statusText: res.statusText,
+                headers: { 'Content-Type': res.headers.get('Content-Type') || 'application/octet-stream' },
+            });
+            await cache.put(url, cleanResponse);
+            return;
+        } catch (err) {
+            if (attempt === maxRetries) {
+                throw new Error(`${url.split('/').pop()} failed after ${maxRetries + 1} tries (${err.message || err})`);
+            }
+            const backoffMs = 500 * Math.pow(1.6, attempt);
+            statusEl.textContent = `Retrying ${url.split('/').pop()} (${attempt + 1}/${maxRetries})…`;
+            await new Promise((r) => setTimeout(r, backoffMs));
+        }
+    }
 }
 
-async function init() {
-    statusEl.textContent = DEBUG ? 'Loading model (debug: on)…' : 'Loading model…';
+async function ensureModelCachedSequentially() {
+    if (!('caches' in window)) return;
+    const cache = await caches.open(MODEL_CACHE_NAME);
+
+    for (let i = 0; i < MODEL_URLS.length; i++) {
+        const fileUrl = MODEL_URLS[i];
+        const shortName = fileUrl.split('/').pop();
+        statusEl.textContent = `Loading ${shortName} (${i + 1}/${MODEL_URLS.length})…`;
+        await fetchAndCacheSequential(fileUrl, cache);
+    }
+}
+
+async function loadModel() {
+    if (isLoadingModel) return;
+    isLoadingModel = true;
+    model = null;
+    checkBtn.disabled = true;
+    window.dispatchEvent(new CustomEvent('camflip:model-reloading'));
+    statusEl.textContent = 'Loading model…';
 
     try {
+        await ensureModelCachedSequentially();
+        statusEl.textContent = 'Initializing model…';
         model = await tf.loadGraphModel('./tfjs/model.json');
         statusEl.textContent = 'Model ready. Take a selfie.';
         if (preview.src) checkBtn.disabled = false;
     } catch (err) {
+        const detail = err?.name && err?.message ? `${err.name}: ${err.message}` : (err?.message || String(err));
+        statusEl.textContent = `Model load failed: ${detail}`;
         console.error('Model load error:', err);
-        statusEl.textContent = formatLoadError(err);
+    } finally {
+        isLoadingModel = false;
     }
 }
+
+window.addEventListener('camflip:reload-model', () => {
+    loadModel();
+});
 
 cameraInput.addEventListener('change', () => {
     const file = cameraInput.files?.[0];
@@ -74,12 +137,10 @@ checkBtn.addEventListener('click', async () => {
         resultEl.className = isSmiling ? 'smiling' : 'not-smiling';
         statusEl.textContent = `Score: ${prob.toFixed(3)} (threshold ${THRESHOLD.toFixed(3)})`;
     } catch (err) {
-        statusEl.textContent = DEBUG
-            ? `Analysis failed — ${err?.name || 'Error'}: ${err?.message || err}`
-            : `Analysis failed: ${err.message}`;
+        statusEl.textContent = `Analysis failed: ${err.message}`;
     } finally {
         checkBtn.disabled = false;
     }
 });
 
-init();
+loadModel();
