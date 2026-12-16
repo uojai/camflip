@@ -7,58 +7,65 @@ const checkBtn = document.getElementById('checkBtn');
 const preview = document.getElementById('preview');
 const resultEl = document.getElementById('result');
 
-// if ('serviceWorker' in navigator) {
-//   navigator.serviceWorker.register('./sw.js');
-// }
+if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch((err) => {
+            console.error('SW registration failed:', err);
+        });
+    });
+}
 
 async function init() {
-  try {
-    model = await tf.loadGraphModel('/camflip/tfjs/model.json');
-    // model = await tf.loadGraphModel('./tfjs/model.json');
-    statusEl.textContent = 'Model ready. Take a selfie.';
-    if (preview.src) checkBtn.disabled = false;
-  } catch (err) {
-    statusEl.textContent = `Model load failed: ${err.message}`;
-  }
+    try {
+        model = await tf.loadGraphModel('./tfjs/model.json');
+        statusEl.textContent = 'Model ready. Take a selfie.';
+        if (preview.src) checkBtn.disabled = false;
+    } catch (err) {
+        statusEl.textContent = `Model load failed: ${err.message}`;
+    }
 }
 
 cameraInput.addEventListener('change', () => {
-  const file = cameraInput.files?.[0];
-  if (!file) return;
-  if (preview.dataset.url) URL.revokeObjectURL(preview.dataset.url);
+    const file = cameraInput.files?.[0];
+    if (!file) return;
+    if (preview.dataset.url) URL.revokeObjectURL(preview.dataset.url);
 
-  const url = URL.createObjectURL(file);
-  preview.dataset.url = url;
-  preview.src = url;
-  preview.style.display = 'block';
-  resultEl.textContent = '';
-  resultEl.className = '';
-  checkBtn.disabled = !model;
+    const url = URL.createObjectURL(file);
+    preview.dataset.url = url;
+    preview.src = url;
+    preview.style.display = 'block';
+    resultEl.textContent = '';
+    resultEl.className = '';
+    checkBtn.disabled = !model;
 });
 
 checkBtn.addEventListener('click', async () => {
-  if (!model || !preview.complete) return;
-  checkBtn.disabled = true;
-  statusEl.textContent = 'Analyzing…';
+    if (!model || !preview.complete) return;
+    checkBtn.disabled = true;
+    statusEl.textContent = 'Analyzing…';
 
-  const probTensor = tf.tidy(() => {
-    const img = tf.browser.fromPixels(preview)
-      .resizeBilinear([224, 224])
-      .toFloat()
-      .expandDims(0); // Raw 0-255; add .div(255) only if x_test was scaled 0-1
-    const flipped = tf.image.flipLeftRight(img);
-    return model.predict(img).add(model.predict(flipped)).div(2.0);
-  });
+    try {
+        const probTensor = tf.tidy(() => {
+            const img = tf.browser.fromPixels(preview)
+                .resizeBilinear([224, 224])
+                .toFloat()
+                .expandDims(0); // Raw 0-255; add .div(255) only if x_test was scaled 0-1
+            const flipped = tf.image.flipLeftRight(img);
+            return model.predict(img).add(model.predict(flipped)).div(2.0);
+        });
 
-  const [prob] = await probTensor.data();
-  probTensor.dispose();
+        const [prob] = await probTensor.data();
+        probTensor.dispose();
 
-  const isSmiling = prob >= THRESHOLD;
-  resultEl.textContent = isSmiling ? 'Smiling' : 'Not Smiling';
-  resultEl.className = isSmiling ? 'smiling' : 'not-smiling';
-  statusEl.textContent = `Score: ${prob.toFixed(3)} (threshold ${THRESHOLD.toFixed(3)})`;
-  checkBtn.disabled = false;
+        const isSmiling = prob >= THRESHOLD;
+        resultEl.textContent = isSmiling ? 'Smiling' : 'Not Smiling';
+        resultEl.className = isSmiling ? 'smiling' : 'not-smiling';
+        statusEl.textContent = `Score: ${prob.toFixed(3)} (threshold ${THRESHOLD.toFixed(3)})`;
+    } catch (err) {
+        statusEl.textContent = `Analysis failed: ${err.message}`;
+    } finally {
+        checkBtn.disabled = false;
+    }
 });
 
 init();
-
