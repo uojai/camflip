@@ -133,7 +133,7 @@
             flex-direction: column;
             align-items: flex-end;
             gap: 6px;
-            max-width: 68vw;
+            max-width: 72vw;
         }
 
         .brand {
@@ -198,7 +198,7 @@
             font-size: 0.74rem;
             font-weight: 500;
             letter-spacing: 0.04em;
-            color: rgba(248, 250, 252, 0.52);
+            color: rgba(248, 250, 252, 0.65);
             text-shadow: 0 2px 10px rgba(0, 0, 0, 0.65);
             max-width: 100%;
             white-space: nowrap;
@@ -225,7 +225,7 @@
             width: 100%;
             padding: 8px 10px;
             border-radius: 10px;
-            background: rgba(15, 23, 42, 0.84);
+            background: rgba(15, 23, 42, 0.88);
             border: 1px solid rgba(255, 255, 255, 0.16);
             backdrop-filter: blur(14px);
             -webkit-backdrop-filter: blur(14px);
@@ -248,18 +248,22 @@
             color: #fda4af;
         }
 
-        /* Idle center prompt */
+        /* Idle center prompt: only shown when model is ready and no photo yet */
         .idle-hero {
             position: relative;
             z-index: 3;
             height: calc(100dvh - 175px - var(--safe-top) - var(--safe-bottom));
-            display: flex;
+            display: none;
             flex-direction: column;
             align-items: center;
             justify-content: center;
             text-align: center;
             padding: 0 28px;
             transition: opacity 200ms ease, transform 200ms ease;
+        }
+
+        .stage.model-ready:not(.has-photo) .idle-hero {
+            display: flex;
         }
 
         .stage.has-photo .idle-hero {
@@ -282,6 +286,57 @@
             color: var(--text-muted);
             font-size: 0.98rem;
             line-height: 1.4;
+        }
+
+        /* Load failure state with Reload Model button */
+        .load-error-panel {
+            position: relative;
+            z-index: 3;
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            padding: 24px 28px;
+            gap: 14px;
+            height: calc(100dvh - 180px - var(--safe-top) - var(--safe-bottom));
+        }
+
+        .stage.load-failed:not(.model-ready) .load-error-panel {
+            display: flex;
+        }
+
+        .load-error-title {
+            margin: 0;
+            font-size: 1.35rem;
+            font-weight: 800;
+            color: var(--nosmile-primary);
+        }
+
+        .load-error-hint {
+            margin: 0;
+            max-width: 30ch;
+            font-size: 0.9rem;
+            color: var(--text-muted);
+            line-height: 1.4;
+        }
+
+        .reload-btn {
+            padding: 12px 22px;
+            border-radius: 999px;
+            font-size: 0.95rem;
+            font-weight: 700;
+            color: #ffffff;
+            background: rgba(251, 113, 133, 0.22);
+            border: 1.5px solid rgba(251, 113, 133, 0.65);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            cursor: pointer;
+            transition: transform 150ms ease, background 180ms ease;
+        }
+
+        .reload-btn:active {
+            transform: scale(0.96);
         }
 
         /* Analyzing indicator */
@@ -458,6 +513,11 @@
                     opacity 180ms ease;
         }
 
+        .stage:not(.model-ready) .camera-btn {
+            opacity: 0.35;
+            pointer-events: none;
+        }
+
         .camera-btn::after {
             content: "";
             position: absolute;
@@ -541,6 +601,12 @@
         <p class="idle-copy">Tap the camera to check a smile.</p>
     </section>
 
+    <section class="load-error-panel" aria-label="Model Load Error">
+        <h2 class="load-error-title">Model didn't finish loading</h2>
+        <p class="load-error-hint">One or more model files were interrupted or failed to fetch.</p>
+        <button id="reloadModelBtn" class="reload-btn" type="button">Reload Model</button>
+    </section>
+
     <div class="analyzing-banner" role="status" aria-live="polite">
         <span class="spinner" aria-hidden="true"></span>
         <span>Reading smile…</span>
@@ -576,7 +642,8 @@
 
 <script>
     (() => {
-        const FORCE_DEBUG = false; // Set true to always enable debug logging; otherwise use ?debug=1
+        // Enabled by default; set to false if you only want ?debug=1
+        const FORCE_DEBUG = true;
         const DEBUG = FORCE_DEBUG || new URLSearchParams(window.location.search).get('debug') === '1';
 
         const stage = document.getElementById('stage');
@@ -584,6 +651,7 @@
         const resultEl = document.getElementById('result');
         const statusEl = document.getElementById('status');
         const debugLogEl = document.getElementById('debugLog');
+        const reloadModelBtn = document.getElementById('reloadModelBtn');
         const cameraInput = document.getElementById('cameraInput');
         const checkBtn = document.getElementById('checkBtn');
         const snapLabel = document.getElementById('snapLabel');
@@ -618,16 +686,34 @@
             debugLogEl.classList.toggle('is-error', isError);
         }
 
-        function renderShardStatus(headerLine) {
+        function renderShardStatus(headerLine, isError = false) {
             if (!DEBUG || modelLoaded) return;
             const lines = [headerLine];
             for (const [name, state] of shardProgress.entries()) {
                 lines.push(`• ${name}: ${state}`);
             }
-            showDebugMessage(lines, false);
+            showDebugMessage(lines, isError);
         }
 
-        // Observe model.json & shard requests passively (no fetch wrapping/overriding)
+        function resetLoadTracking() {
+            modelLoaded = false;
+            shardProgress.clear();
+            stage.classList.remove('load-failed', 'model-ready');
+            if (DEBUG) {
+                renderShardStatus('Loading model files…', false);
+            } else {
+                hideDebugLog();
+            }
+        }
+
+        window.addEventListener('camflip:model-reloading', resetLoadTracking);
+
+        reloadModelBtn.addEventListener('click', () => {
+            resetLoadTracking();
+            statusEl.textContent = 'Reloading model…';
+            window.dispatchEvent(new CustomEvent('camflip:reload-model'));
+        });
+
         if (DEBUG && typeof PerformanceObserver === 'function') {
             try {
                 const perfObserver = new PerformanceObserver((list) => {
@@ -650,7 +736,7 @@
                         } else {
                             shardProgress.set(shortName, 'requested');
                         }
-                        renderShardStatus('Loading model files…');
+                        renderShardStatus('Loading model files…', stage.classList.contains('load-failed'));
                     }
                 });
                 perfObserver.observe({ type: 'resource', buffered: true });
@@ -666,8 +752,7 @@
                 const resourceUrl = target.src || target.href;
                 const shortName = resourceUrl.split('/').pop().split('?')[0] || resourceUrl;
                 shardProgress.set(shortName, 'failed to load resource');
-                renderShardStatus(`Load error on ${shortName}`);
-                debugLogEl.classList.add('is-error');
+                renderShardStatus(`Load error on ${shortName}`, true);
             } else if (event.message) {
                 const detail = event.filename
                     ? `${event.message} (${event.filename.split('/').pop()}:${event.lineno})`
@@ -772,9 +857,25 @@
             const rawText = (statusEl.textContent || '').trim();
             const lower = rawText.toLowerCase();
             const hasScoreOrThreshold = /\bscore\b|\bthreshold\b/i.test(rawText);
+            const isLoadFailure =
+                !modelLoaded &&
+                (lower.includes('model load failed') || lower.includes('load failed') || lower.includes('failed to fetch'));
             const isError = lower.includes('error') || lower.includes('fail');
 
             stage.classList.toggle('status-error', isError);
+
+            if (isLoadFailure) {
+                stage.classList.remove('model-ready');
+                stage.classList.add('load-failed');
+                if (DEBUG) {
+                    const lines = [`Error: ${rawText}`];
+                    for (const [name, state] of shardProgress.entries()) {
+                        lines.push(`• ${name}: ${state}`);
+                    }
+                    showDebugMessage(lines, true);
+                }
+                return;
+            }
 
             if (hasScoreOrThreshold) {
                 const pct = extractConfidencePct(rawText, inferNotSmiling());
@@ -784,6 +885,7 @@
                 setStatusClean(remainder || 'Ready');
 
                 modelLoaded = true;
+                stage.classList.remove('load-failed');
                 hideDebugLog();
                 stage.classList.add('model-ready');
                 if (stage.classList.contains('is-analyzing')) {
@@ -800,11 +902,12 @@
                 !isError &&
                 (lower.includes('ready') ||
                     lower.includes('loaded') ||
-                    (!lower.includes('loading') && rawText.length > 0));
+                    (!lower.includes('loading') && !lower.includes('reloading') && rawText.length > 0));
             stage.classList.toggle('model-ready', ready);
 
             if (ready) {
                 modelLoaded = true;
+                stage.classList.remove('load-failed');
                 hideDebugLog();
             } else if (DEBUG && !modelLoaded) {
                 if (isError) {
@@ -814,7 +917,7 @@
                     }
                     showDebugMessage(lines, true);
                 } else {
-                    renderShardStatus(rawText || 'Loading model…');
+                    renderShardStatus(rawText || 'Loading model…', false);
                 }
             }
 

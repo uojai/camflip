@@ -1,4 +1,4 @@
-const CACHE = 'camflip-v14';
+const CACHE = 'camflip-v15';
 const TFJS_URL = [
     'https:/',
     'cdn.jsdelivr.net',
