@@ -493,7 +493,7 @@
             width: 64px;
             height: 64px;
             border-radius: 50%;
-            display: inline-flex;
+            display: none;
             align-items: center;
             justify-content: center;
             cursor: pointer;
@@ -511,6 +511,10 @@
                     border-color 200ms ease,
                     box-shadow 220ms ease,
                     opacity 180ms ease;
+        }
+
+        .stage.model-ready .camera-btn {
+            display: inline-flex;
         }
 
         .stage:not(.model-ready) .camera-btn {
